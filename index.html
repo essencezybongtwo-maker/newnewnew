@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>수지가 만든 지뢰 찾기</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@400;700;900&display=swap');
+        
+        body {
+            font-family: 'Pretendard', sans-serif;
+            background-color: #e0f2fe;
+            user-select: none;
+            overflow-x: hidden;
+        }
+
+        .cell {
+            width: 32px;
+            height: 32px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            cursor: pointer;
+            transition: transform 0.1s, background-color 0.2s;
+            border-radius: 6px;
+        }
+
+        .cell-hidden {
+            background: linear-gradient(145deg, #ffffff, #bae6fd);
+            box-shadow: 2px 2px 4px rgba(0,0,0,0.1);
+        }
+
+        .cell-hidden:hover {
+            background: #f0f9ff;
+            transform: scale(1.05);
+        }
+
+        .cell-revealed {
+            background-color: rgba(255, 255, 255, 0.6);
+            border: 1px solid #bae6fd;
+        }
+
+        .cell-flower {
+            background-color: #fecdd3;
+            animation: pop 0.3s ease-out;
+        }
+
+        @keyframes pop {
+            0% { transform: scale(0.5); }
+            100% { transform: scale(1.2); }
+        }
+
+        .explosion {
+            position: absolute;
+            pointer-events: none;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            animation: explode 0.6s ease-out forwards;
+            z-index: 100;
+        }
+
+        @keyframes explode {
+            0% { transform: translate(0, 0) scale(1); opacity: 1; }
+            100% { transform: translate(var(--tx), var(--ty)) scale(0); opacity: 0; }
+        }
+
+        .shake {
+            animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+
+        .count-1 { color: #0284c7; }
+        .count-2 { color: #059669; }
+        .count-3 { color: #dc2626; }
+        .count-4 { color: #7c3aed; }
+
+        .modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(4px);
+            align-items: center;
+            justify-content: center;
+            z-index: 200;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-4">
+
+    <div id="game-container" class="bg-white/80 backdrop-blur-md p-8 rounded-3xl shadow-xl border-4 border-white">
+        <div class="text-center mb-6">
+            <h1 class="text-4xl font-black text-sky-600 tracking-tight mb-1">수지가 만든 지뢰 찾기</h1>
+            <p class="text-sky-400 font-bold uppercase tracking-widest text-xs">Suji's Flower Garden</p>
+        </div>
+        
+        <div class="flex justify-between items-center mb-6 bg-sky-100 p-4 rounded-2xl">
+            <div class="text-center">
+                <span class="block text-[10px] text-sky-500 font-black">FLOWERS</span>
+                <span id="mine-count" class="text-2xl font-mono font-bold text-sky-700">000</span>
+            </div>
+            <div id="status-emoji" class="text-4xl cursor-pointer hover:scale-110 transition" onclick="resetGame()">😊</div>
+            <div class="text-center">
+                <span class="block text-[10px] text-sky-500 font-black">TIME</span>
+                <span id="timer" class="text-2xl font-mono font-bold text-sky-700">000</span>
+            </div>
+        </div>
+
+        <div class="flex flex-wrap justify-center gap-2 mb-6">
+            <button onclick="changeDifficulty('easy')" class="px-4 py-2 bg-sky-400 hover:bg-sky-500 text-white rounded-xl text-sm font-bold transition">초급</button>
+            <button onclick="changeDifficulty('medium')" class="px-4 py-2 bg-sky-500 hover:bg-sky-600 text-white rounded-xl text-sm font-bold transition">중급</button>
+            <button id="flag-btn" onclick="toggleFlagMode()" class="px-4 py-2 bg-white text-sky-500 border-2 border-sky-200 rounded-xl text-sm font-bold transition flex items-center gap-2">
+                🚩 깃발: OFF
+            </button>
+        </div>
+
+        <div id="board-container" class="relative flex justify-center">
+            <div id="game-board" class="inline-grid gap-1.5 bg-sky-200 p-2 rounded-xl border-2 border-sky-300 shadow-inner"></div>
+        </div>
+    </div>
+
+    <div id="result-modal" class="modal">
+        <div class="bg-white p-10 rounded-3xl shadow-2xl text-center max-w-xs w-full mx-4 border-8 border-sky-100">
+            <div id="result-icon" class="text-7xl mb-4">🌸</div>
+            <h2 id="result-title" class="text-3xl font-black mb-2 text-gray-800">찾았다!</h2>
+            <p id="result-message" class="text-gray-500 mb-8 font-medium">모든 꽃을 찾았어요!</p>
+            <button onclick="closeModal()" class="w-full py-4 bg-sky-500 hover:bg-sky-600 text-white font-black rounded-2xl shadow-lg shadow-sky-200 transition-all active:scale-95">다시 시작하기</button>
+        </div>
+    </div>
+
+    <script>
+        let audioCtx;
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+        
+        function playSound(type) {
+            initAudio();
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            const now = audioCtx.currentTime;
+
+            if (type === 'click') {
+                oscillator.type = 'sine';
+                oscillator.frequency.setValueAtTime(400, now);
+                oscillator.frequency.exponentialRampToValueAtTime(100, now + 0.1);
+                gainNode.gain.setValueAtTime(0.1, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                oscillator.start(); oscillator.stop(now + 0.1);
+            } else if (type === 'flag') {
+                oscillator.type = 'triangle';
+                oscillator.frequency.setValueAtTime(200, now);
+                oscillator.frequency.exponentialRampToValueAtTime(600, now + 0.1);
+                gainNode.gain.setValueAtTime(0.1, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                oscillator.start(); oscillator.stop(now + 0.1);
+            } else if (type === 'boom') {
+                oscillator.type = 'sawtooth';
+                oscillator.frequency.setValueAtTime(150, now);
+                oscillator.frequency.exponentialRampToValueAtTime(40, now + 0.5);
+                gainNode.gain.setValueAtTime(0.3, now);
+                gainNode.gain.linearRampToValueAtTime(0, now + 0.5);
+                oscillator.start(); oscillator.stop(now + 0.5);
+            } else if (type === 'win') {
+                [523.25, 659.25, 783.99].forEach((f, i) => {
+                    const osc = audioCtx.createOscillator();
+                    const g = audioCtx.createGain();
+                    osc.connect(g); g.connect(audioCtx.destination);
+                    osc.frequency.setValueAtTime(f, now + i * 0.1);
+                    g.gain.setValueAtTime(0.1, now + i * 0.1);
+                    g.gain.exponentialRampToValueAtTime(0.01, now + i * 0.1 + 0.3);
+                    osc.start(now + i * 0.1); osc.stop(now + i * 0.1 + 0.3);
+                });
+            }
+        }
+
+        const boardElement = document.getElementById('game-board');
+        const mineCountElement = document.getElementById('mine-count');
+        const timerElement = document.getElementById('timer');
+        const resultModal = document.getElementById('result-modal');
+        const statusEmoji = document.getElementById('status-emoji');
+        const flagBtn = document.getElementById('flag-btn');
+
+        let rows = 9, cols = 9, mines = 10;
+        let board = [], revealedCount = 0, flagsCount = 0;
+        let timer = 0, timerInterval = null, gameOver = false, firstClick = true, flagMode = false;
+
+        function changeDifficulty(diff) {
+            if (diff === 'easy') { rows = 9; cols = 9; mines = 10; }
+            else { rows = 16; cols = 16; mines = 40; }
+            resetGame();
+        }
+
+        function toggleFlagMode() {
+            initAudio();
+            flagMode = !flagMode;
+            flagBtn.classList.toggle('bg-sky-500', flagMode);
+            flagBtn.classList.toggle('text-white', flagMode);
+            flagBtn.innerText = `🚩 깃발: ${flagMode ? 'ON' : 'OFF'}`;
+        }
+
+        function resetGame() {
+            clearInterval(timerInterval);
+            timer = 0; revealedCount = 0; flagsCount = 0;
+            gameOver = false; firstClick = true;
+            timerElement.innerText = "000";
+            mineCountElement.innerText = mines.toString().padStart(3, '0');
+            statusEmoji.innerText = "😊";
+            boardElement.style.gridTemplateColumns = `repeat(${cols}, 32px)`;
+            createBoard();
+        }
+
+        function createBoard() {
+            boardElement.innerHTML = '';
+            board = [];
+            for (let r = 0; r < rows; r++) {
+                board[r] = [];
+                for (let c = 0; c < cols; c++) {
+                    const el = document.createElement('div');
+                    el.classList.add('cell', 'cell-hidden');
+                    el.onclick = () => handleCellClick(r, c);
+                    el.oncontextmenu = (e) => { e.preventDefault(); handleRightClick(r, c); };
+                    boardElement.appendChild(el);
+                    board[r][c] = { r, c, isMine: false, revealed: false, flagged: false, count: 0, element: el };
+                }
+            }
+        }
+
+        function handleCellClick(r, c) {
+            initAudio();
+            if (gameOver || board[r][c].flagged) return;
+            if (flagMode) return handleRightClick(r, c);
+            if (firstClick) {
+                placeMines(r, c);
+                startTimer();
+                firstClick = false;
+            }
+            reveal(r, c);
+        }
+
+        function handleRightClick(r, c) {
+            initAudio();
+            if (gameOver || board[r][c].revealed) return;
+            playSound('flag');
+            const cell = board[r][c];
+            cell.flagged = !cell.flagged;
+            cell.element.innerText = cell.flagged ? '🚩' : '';
+            flagsCount += cell.flagged ? 1 : -1;
+            mineCountElement.innerText = Math.max(0, mines - flagsCount).toString().padStart(3, '0');
+        }
+
+        function placeMines(exR, exC) {
+            let placed = 0;
+            while (placed < mines) {
+                let rr = Math.floor(Math.random() * rows);
+                let rc = Math.floor(Math.random() * cols);
+                if (!board[rr][rc].isMine && (Math.abs(rr - exR) > 1 || Math.abs(rc - exC) > 1)) {
+                    board[rr][rc].isMine = true;
+                    placed++;
+                }
+            }
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    if (board[r][c].isMine) continue;
+                    let count = 0;
+                    for (let dr = -1; dr <= 1; dr++) {
+                        for (let dc = -1; dc <= 1; dc++) {
+                            let nr = r + dr, nc = c + dc;
+                            if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && board[nr][nc].isMine) count++;
+                        }
+                    }
+                    board[r][c].count = count;
+                }
+            }
+        }
+
+        function createExplosion(x, y) {
+            for (let i = 0; i < 20; i++) {
+                const p = document.createElement('div');
+                p.className = 'explosion';
+                p.style.left = x + 'px';
+                p.style.top = y + 'px';
+                p.style.backgroundColor = ['#ff0080', '#ff8c00', '#ffd700', '#00ff00', '#00ffff'][Math.floor(Math.random()*5)];
+                const tx = (Math.random() - 0.5) * 200;
+                const ty = (Math.random() - 0.5) * 200;
+                p.style.setProperty('--tx', `${tx}px`);
+                p.style.setProperty('--ty', `${ty}px`);
+                document.body.appendChild(p);
+                setTimeout(() => p.remove(), 1000);
+            }
+            document.getElementById('game-container').classList.add('shake');
+            setTimeout(() => document.getElementById('game-container').classList.remove('shake'), 500);
+        }
+
+        function reveal(r, c) {
+            const cell = board[r][c];
+            if (cell.revealed || cell.flagged) return;
+            cell.revealed = true;
+            cell.element.classList.remove('cell-hidden');
+            cell.element.classList.add('cell-revealed');
+            revealedCount++;
+            if (cell.isMine) {
+                playSound('boom');
+                const rect = cell.element.getBoundingClientRect();
+                createExplosion(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                endGame(false);
+                return;
+            }
+            playSound('click');
+            if (cell.count > 0) {
+                cell.element.innerText = cell.count;
+                cell.element.classList.add(`count-${cell.count}`);
+            } else {
+                for (let dr = -1; dr <= 1; dr++) {
+                    for (let dc = -1; dc <= 1; dc++) {
+                        let nr = r + dr, nc = c + dc;
+                        if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) reveal(nr, nc);
+                    }
+                }
+            }
+            if (revealedCount === rows * cols - mines) endGame(true);
+        }
+
+        function startTimer() {
+            timerInterval = setInterval(() => {
+                timer++;
+                timerElement.innerText = timer.toString().padStart(3, '0');
+            }, 1000);
+        }
+
+        function endGame(won) {
+            gameOver = true;
+            clearInterval(timerInterval);
+            statusEmoji.innerText = won ? "😎" : "😵";
+            if (won) playSound('win');
+            board.flat().forEach(cell => {
+                if (cell.isMine) {
+                    cell.element.innerText = '🌸';
+                    cell.element.classList.add('cell-flower');
+                }
+            });
+            setTimeout(() => {
+                document.getElementById('result-icon').innerText = won ? '🌸' : '💥';
+                document.getElementById('result-title').innerText = won ? '수지 최고!' : '팡!!!';
+                document.getElementById('result-message').innerText = won ? '정원에 꽃이 가득 피었어요!' : '꽃을 너무 세게 밟았나봐요..';
+                resultModal.style.display = 'flex';
+            }, 800);
+        }
+
+        function closeModal() {
+            resultModal.style.display = 'none';
+            resetGame();
+        }
+
+        resetGame();
+    </script>
+</body>
+</html>
